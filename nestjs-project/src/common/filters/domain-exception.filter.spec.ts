@@ -7,22 +7,29 @@ import {
   InvalidTokenException,
   TokenExpiredException,
   TokenReuseDetectedException,
+  RangeNotSatisfiableException,
+  VideoNotReadyException,
 } from '../exceptions/domain.exception';
 
 describe('DomainExceptionFilter', () => {
   let filter: DomainExceptionFilter;
   let mockJson: jest.Mock;
   let mockStatus: jest.Mock;
+  let mockSetHeader: jest.Mock;
   let mockHost: ArgumentsHost;
 
   beforeEach(() => {
     filter = new DomainExceptionFilter();
     mockJson = jest.fn();
+    mockSetHeader = jest.fn();
     mockStatus = jest.fn().mockReturnValue({ json: mockJson });
 
     mockHost = {
       switchToHttp: () => ({
-        getResponse: () => ({ status: mockStatus }),
+        getResponse: () => ({
+          status: mockStatus,
+          setHeader: mockSetHeader,
+        }),
         getRequest: () => ({ url: '/test', method: 'POST' }),
       }),
       getArgs: () => [],
@@ -96,6 +103,29 @@ describe('DomainExceptionFilter', () => {
       statusCode: 401,
       error: 'TOKEN_REUSE_DETECTED',
       message: expect.any(String),
+    });
+  });
+
+  it('maps VideoNotReadyException to 409 with VIDEO_NOT_READY', () => {
+    filter.catch(new VideoNotReadyException(), mockHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(409);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 409,
+      error: 'VIDEO_NOT_READY',
+      message: 'Video is not ready',
+    });
+  });
+
+  it('applies custom headers for RangeNotSatisfiableException (416)', () => {
+    filter.catch(new RangeNotSatisfiableException(1024), mockHost);
+
+    expect(mockSetHeader).toHaveBeenCalledWith('Content-Range', 'bytes */1024');
+    expect(mockStatus).toHaveBeenCalledWith(416);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 416,
+      error: 'RANGE_NOT_SATISFIABLE',
+      message: 'Requested range not satisfiable',
     });
   });
 });

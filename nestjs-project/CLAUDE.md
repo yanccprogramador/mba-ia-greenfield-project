@@ -33,7 +33,11 @@ docker compose exec nestjs-api npm run start:dev
 
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `worker` — BullMQ video processing worker (`npm run start:worker`, NestJS standalone context), no exposed port
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `mailpit` — local SMTP (`1025`) and web UI (`8025`)
+- `minio` — S3-compatible object storage API `9000`, console `9001` (image `elestio/minio:latest`, volume `minio-data`)
+- `redis` — Redis 7 (`redis:7-alpine`) for BullMQ queues, port `6379`, started with `--maxmemory-policy noeviction`
 
 All verification and teardown commands run on the **host machine**:
 
@@ -60,8 +64,11 @@ docker compose down
 
 ```bash
 npm run start:dev                        # Dev server with hot-reload
+npm run start:worker                     # Standalone video worker (src/worker.ts)
 npm run build                            # Compile to dist/
 npm run start:prod                       # Run compiled build
+npm run openapi:export                   # Regenerate openapi.json from Swagger metadata
+npm run migration:run                    # Apply TypeORM migrations (migration:revert / migration:generate also available)
 
 npm test                                 # Unit tests
 npm run test:watch                       # Unit tests in watch mode
@@ -78,6 +85,7 @@ npm run format                           # Prettier formatting
 ```bash
 docker compose ps
 docker compose logs nestjs-api
+docker compose logs worker
 docker compose exec db pg_isready -U streamtube
 curl http://localhost:3000
 ```
@@ -94,6 +102,15 @@ docker compose exec nestjs-api npm run test:e2e   # already configured
 Parallel execution causes FK violations, deadlocks, and cross-suite contamination because suites truncate or seed shared tables concurrently.
 
 During active development, run only the tests related to the file being changed (`npm test -- path/to/file.spec.ts`). Before declaring a task done, run the full suite — see the global `CLAUDE.md` → "Definition of Done (Technical)".
+
+## Videos Module Conventions (Phase 03)
+
+- **Storage:** `src/storage/` wraps AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`) against MinIO using `STORAGE_*` env vars (`src/config/storage.config.ts`). Bucket is private and ensured at startup; keys are `videos/{channelId}/{videoId}/source` and `thumbnails/{videoId}.jpg`.
+- **Queue:** `src/videos/videos-queue.service.ts` publishes to BullMQ (`bullmq` + `ioredis`, config in `src/config/queue.config.ts`): queue `VIDEO_QUEUE_NAME` (default `video-processing`), job `process-video`, payload `{ videoId }`, deterministic job id `video-${videoId}`, 3 attempts / exponential backoff 1s. Contract constants are in `src/videos/videos.constants.ts`.
+- **Worker:** `src/worker.ts` boots `WorkerModule` (`src/worker/worker.module.ts`) which wires TypeORM repositories, `StorageModule` and `VideoProcessorService`/`VideoProcessingWorker` without HTTP. It requires the same `.env` (`DB_HOST=db`, `REDIS_HOST=redis`, `STORAGE_ENDPOINT=http://minio:9000`) and runs `ffprobe`/`ffmpeg` installed in `Dockerfile.dev`. Temp files are isolated per job and removed after processing.
+- **Status model:** `VideoStatus` enum (`draft`, `processing`, `ready`, `error`) in `src/videos/entities/video.entity.ts`; `public_id` is 12-char base62 with `UNIQUE` constraint. Errors use the global `DomainExceptionFilter` envelope (`error` code strings from `src/common/exceptions/domain.exception.ts`), including `416 RANGE_NOT_SATISFIABLE` with `Content-Range: bytes */<size>`.
+- **Tests:** `test/videos.e2e-spec.ts` exercises upload → real `worker` container → ready → stream/download/thumbnail (and corrupt → error); it needs `db`, `minio`, `redis` and `worker` running (`docker compose up -d`). Unit tests mock collaborators; integration specs (`*.integration-spec.ts`) connect to real Postgres/MinIO/Redis and must run with `--runInBand`.
+- **OpenAPI:** Regenerate `openapi.json` with `npm run openapi:export` after controller/DTO changes; `src/openapi-export.integration-spec.ts` asserts all `/videos` paths, bearer security and `ApiErrorEnvelope` error responses.
 
 ## Long-running Processes
 

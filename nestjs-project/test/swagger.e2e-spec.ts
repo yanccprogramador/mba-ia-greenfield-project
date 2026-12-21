@@ -77,6 +77,10 @@ describe('Swagger endpoints (e2e)', () => {
       ).toMatchObject({
         'access-token': { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       });
+      const paths = doc.paths as Record<string, Record<string, unknown>>;
+      expect(paths['/videos']?.post).toBeDefined();
+      expect(paths['/videos/{publicId}/stream']?.get).toBeDefined();
+      expect(paths['/videos/{publicId}/thumbnail']?.get).toBeDefined();
     });
 
     it('GET /api/docs-yaml returns 200 with YAML content', async () => {

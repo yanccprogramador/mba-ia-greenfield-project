@@ -128,4 +128,50 @@ describe('exportSpec (integration)', () => {
       }
     }
   });
+
+  it('documented all Phase 03 /videos paths with summaries, security and error envelopes', () => {
+    const paths = document.paths as Record<
+      string,
+      Record<string, Record<string, unknown>>
+    >;
+    const expected: Array<{ path: string; method: string }> = [
+      { path: '/videos', method: 'post' },
+      { path: '/videos/{publicId}', method: 'get' },
+      { path: '/videos/{publicId}/upload-urls', method: 'post' },
+      { path: '/videos/{publicId}/complete-upload', method: 'post' },
+      { path: '/videos/{publicId}/stream', method: 'get' },
+      { path: '/videos/{publicId}/download', method: 'get' },
+      { path: '/videos/{publicId}/thumbnail', method: 'get' },
+    ];
+    const apiErrorRef = '#/components/schemas/ApiErrorEnvelope';
+
+    for (const { path, method } of expected) {
+      const operation = paths[path]?.[method];
+      expect(operation).toBeDefined();
+      expect(typeof operation?.summary).toBe('string');
+      expect((operation?.summary as string).length).toBeGreaterThan(0);
+      const security = operation?.security as Array<Record<string, unknown>>;
+      expect(
+        security.some((requirement) => 'access-token' in requirement),
+      ).toBe(true);
+
+      const responses = operation?.responses as Record<
+        string,
+        Record<string, unknown>
+      >;
+      const errorResponses = Object.entries(responses).filter(([status]) =>
+        /^[45]/.test(status),
+      );
+      expect(errorResponses.length).toBeGreaterThan(0);
+      for (const [, response] of errorResponses) {
+        const content = response.content as Record<
+          string,
+          { schema?: Record<string, unknown> }
+        >;
+        expect(content?.['application/json']?.schema?.['$ref']).toBe(
+          apiErrorRef,
+        );
+      }
+    }
+  });
 });

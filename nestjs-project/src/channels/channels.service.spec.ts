@@ -132,4 +132,27 @@ describe('ChannelsService', () => {
       expect(manager.save).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('findByUserId', () => {
+    it('returns the channel belonging to the user', async () => {
+      const channel = makeChannel('test');
+      const findOne = jest.fn().mockResolvedValue(channel);
+      const service = new ChannelsService({
+        getRepository: jest.fn().mockReturnValue({ findOne }),
+      } as any);
+
+      await expect(service.findByUserId('user-id')).resolves.toBe(channel);
+      expect(findOne).toHaveBeenCalledWith({ where: { user_id: 'user-id' } });
+    });
+
+    it('returns null when no channel exists for the user', async () => {
+      const service = new ChannelsService({
+        getRepository: jest.fn().mockReturnValue({
+          findOne: jest.fn().mockResolvedValue(null),
+        }),
+      } as any);
+
+      await expect(service.findByUserId('missing')).resolves.toBeNull();
+    });
+  });
 });
